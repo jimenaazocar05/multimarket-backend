@@ -8,7 +8,7 @@ from app.models.payment import Payment
 from app.models.product import Product
 from app.models.purchase_item import PurchaseItem
 from app.models.inventory_movement import InventoryMovement
-from app.schemas.finance import PayableCreate, PayablePay, PayableOut, PurchaseCreate, PurchaseUpdate
+from app.schemas.finance import PayableCreate, PayableUpdate, PayablePay, PayableOut, PurchaseCreate, PurchaseUpdate
 
 router = APIRouter(prefix="/api/payables", tags=["payables"])
 
@@ -118,6 +118,50 @@ def create_payable(payload: PayableCreate, db: Session = Depends(get_db)):
                 payment_date=issue_date,
             ))
 
+        db.commit()
+        db.refresh(payable)
+        return _to_out(payable)
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.put("/{payable_id}", response_model=PayableOut)
+def update_payable(payable_id: UUID, payload: PayableUpdate, db: Session = Depends(get_db)):
+    payable = (
+        db.query(Payable)
+        .filter(Payable.id == payable_id)
+        .with_for_update()
+        .first()
+    )
+    if not payable:
+        raise HTTPException(404, "Cuenta por pagar no encontrada")
+
+    has_items = (
+        db.query(PurchaseItem.id).filter(PurchaseItem.payable_id == payable_id).first() is not None
+    )
+    if has_items:
+        raise HTTPException(
+            422,
+            "Esta cuenta por pagar es una compra con productos asociados; edítala desde Compras.",
+        )
+
+    if float(payable.amount_paid) > payload.amount + 0.001:
+        raise HTTPException(
+            422,
+            f"El nuevo monto ({payload.amount}) es menor que lo ya pagado ({payable.amount_paid}). "
+            "Ajusta el monto antes de editar.",
+        )
+
+    try:
+        payable.supplier_id = payload.supplier_id
+        payable.supplier_name = payload.supplier_name
+        payable.concept = payload.concept
+        payable.amount = payload.amount
+        payable.due_date = payload.due_date
+        payable.notes = payload.notes
+        if payload.issue_date:
+            payable.issue_date = payload.issue_date
         db.commit()
         db.refresh(payable)
         return _to_out(payable)

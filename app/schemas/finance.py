@@ -20,6 +20,16 @@ class PayableCreate(BaseModel):
     is_cash: bool = False
 
 
+class PayableUpdate(BaseModel):
+    supplier_id: Optional[UUID] = None
+    supplier_name: Optional[str] = None
+    concept: str
+    amount: float = Field(gt=0)
+    due_date: Optional[date] = None
+    issue_date: Optional[date] = None
+    notes: Optional[str] = None
+
+
 class PayablePay(BaseModel):
     payable_id: UUID
     amount: float = Field(gt=0)

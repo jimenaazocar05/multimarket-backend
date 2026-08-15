@@ -9,7 +9,7 @@ from app.models.sale_item import SaleItem
 from app.models.product import Product
 from app.models.inventory_movement import InventoryMovement
 from app.models.payment import Payment
-from app.schemas.sale import SaleCreate, SaleOut, SaleItemOut
+from app.schemas.sale import SaleCreate, SaleUpdate, SaleOut, SaleItemOut
 
 router = APIRouter(prefix="/api/sales", tags=["sales"])
 
@@ -114,7 +114,30 @@ def list_sales(
         query = query.filter(cast(Sale.sale_date, Date) <= to)
     if status:
         query = query.filter(Sale.status == status)
-    return query.order_by(Sale.sale_date.desc()).all()
+    sales = query.order_by(Sale.sale_date.desc()).all()
+
+    if sales:
+        sale_ids = [s.id for s in sales]
+        all_items = db.query(SaleItem).filter(SaleItem.sale_id.in_(sale_ids)).all()
+        items_by_sale = {}
+        for item in all_items:
+            items_by_sale.setdefault(item.sale_id, []).append(item)
+
+        all_payments = (
+            db.query(Payment)
+            .filter(Payment.sale_id.in_(sale_ids), Payment.kind == "receivable")
+            .order_by(Payment.payment_date.asc(), Payment.created_at.asc())
+            .all()
+        )
+        payments_by_sale = {}
+        for payment in all_payments:
+            payments_by_sale.setdefault(payment.sale_id, []).append(payment)
+
+        for s in sales:
+            s.items = items_by_sale.get(s.id, [])
+            s.payments = payments_by_sale.get(s.id, [])
+
+    return sales
 
 
 @router.get("/{sale_id}", response_model=SaleOut)
@@ -138,3 +161,164 @@ def sale_items(sale_id: UUID, db: Session = Depends(get_db)):
     if not sale:
         raise HTTPException(404, "Venta no encontrada")
     return db.query(SaleItem).filter(SaleItem.sale_id == sale_id).all()
+
+
+@router.put("/{sale_id}", response_model=SaleOut)
+def update_sale(sale_id: UUID, payload: SaleUpdate, db: Session = Depends(get_db)):
+    if payload.status == "credit" and payload.customer_id is None:
+        raise HTTPException(422, "customer_id es obligatorio para ventas a crédito")
+
+    sale = (
+        db.query(Sale)
+        .filter(Sale.id == sale_id)
+        .with_for_update()
+        .first()
+    )
+    if not sale:
+        raise HTTPException(404, "Venta no encontrada")
+
+    old_items = db.query(SaleItem).filter(SaleItem.sale_id == sale_id).all()
+
+    # Bloquear una sola vez cada producto que sale o entra en la venta,
+    # antes de tocar nada, mismo motivo que en create_sale.
+    product_ids = {i.product_id for i in old_items if i.product_id} | {i.product_id for i in payload.items}
+    products_by_id = {}
+    for pid in product_ids:
+        products_by_id[str(pid)] = db.query(Product).filter(Product.id == pid).with_for_update().first()
+
+    for item in payload.items:
+        if products_by_id.get(str(item.product_id)) is None:
+            raise HTTPException(404, f"Producto {item.product_id} no encontrado")
+
+    # Stock disponible = stock actual + lo que esta venta ya había descontado,
+    # para poder validar contra la cantidad final sin bloquear por su propio consumo.
+    available_by_id: dict[str, float] = {}
+    for pid, product in products_by_id.items():
+        available_by_id[pid] = float(product.stock)
+    for item in old_items:
+        if item.product_id:
+            pid = str(item.product_id)
+            available_by_id[pid] = available_by_id.get(pid, 0) + float(item.quantity)
+
+    for item in payload.items:
+        pid = str(item.product_id)
+        if item.quantity > available_by_id.get(pid, 0):
+            product = products_by_id[pid]
+            raise HTTPException(
+                422,
+                f"Stock insuficiente para '{product.name}': disponible {available_by_id[pid]}, solicitado {item.quantity}",
+            )
+
+    new_total = sum(i.quantity * i.unit_price for i in payload.items)
+    new_cost_total = sum(i.quantity * i.unit_cost for i in payload.items)
+
+    if payload.status == "credit" and float(sale.amount_paid) > new_total + 0.001:
+        raise HTTPException(
+            422,
+            f"El nuevo total ({new_total}) es menor que lo ya pagado ({sale.amount_paid}). "
+            "Ajusta los productos o registra el ajuste correspondiente antes de editar.",
+        )
+
+    try:
+        # Revertir el stock que había descontado la versión anterior de la venta.
+        for item in old_items:
+            if item.product_id:
+                product = products_by_id.get(str(item.product_id))
+                if product:
+                    product.stock = float(product.stock) + float(item.quantity)
+            db.delete(item)
+
+        db.query(InventoryMovement).filter(
+            InventoryMovement.reference_id == sale_id,
+            InventoryMovement.movement_type == "sale",
+        ).delete()
+
+        new_items = []
+        for item in payload.items:
+            subtotal = item.quantity * item.unit_price
+            sale_item = SaleItem(
+                sale_id=sale.id,
+                product_id=item.product_id,
+                product_name=item.product_name,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                unit_cost=item.unit_cost,
+                subtotal=subtotal,
+            )
+            db.add(sale_item)
+            new_items.append(sale_item)
+
+            product = products_by_id[str(item.product_id)]
+            product.stock = float(product.stock) - item.quantity
+
+            db.add(InventoryMovement(
+                product_id=item.product_id,
+                movement_type="sale",
+                quantity_change=-item.quantity,
+                reference_id=sale.id,
+                notes=f"Venta #{sale.id} (editada)",
+            ))
+
+        sale.customer_id = payload.customer_id
+        sale.customer_name = payload.customer_name
+        sale.status = payload.status
+        sale.notes = payload.notes
+        sale.total = new_total
+        sale.cost_total = new_cost_total
+        sale.amount_paid = new_total if payload.status == "paid" else min(float(sale.amount_paid), new_total)
+        if payload.sale_date:
+            sale.sale_date = payload.sale_date
+
+        db.commit()
+        db.refresh(sale)
+
+        sale.items = new_items
+        sale.payments = (
+            db.query(Payment)
+            .filter(Payment.sale_id == sale_id, Payment.kind == "receivable")
+            .order_by(Payment.payment_date.asc(), Payment.created_at.asc())
+            .all()
+        )
+        return sale
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.delete("/{sale_id}", status_code=204)
+def delete_sale(sale_id: UUID, db: Session = Depends(get_db)):
+    sale = (
+        db.query(Sale)
+        .filter(Sale.id == sale_id)
+        .with_for_update()
+        .first()
+    )
+    if not sale:
+        raise HTTPException(404, "Venta no encontrada")
+
+    items = db.query(SaleItem).filter(SaleItem.sale_id == sale_id).all()
+    product_ids = {i.product_id for i in items if i.product_id}
+    products_by_id = {
+        str(pid): db.query(Product).filter(Product.id == pid).with_for_update().first()
+        for pid in product_ids
+    }
+
+    try:
+        for item in items:
+            if item.product_id:
+                product = products_by_id.get(str(item.product_id))
+                if product:
+                    product.stock = float(product.stock) + float(item.quantity)
+
+        db.query(InventoryMovement).filter(
+            InventoryMovement.reference_id == sale_id,
+            InventoryMovement.movement_type == "sale",
+        ).delete()
+
+        db.delete(sale)  # cascada elimina los SaleItem y Payment asociados
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return None

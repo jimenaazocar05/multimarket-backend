@@ -15,7 +15,9 @@ class PayableCreate(BaseModel):
     concept: str
     amount: float = Field(gt=0)
     due_date: Optional[date] = None
+    issue_date: Optional[date] = None
     notes: Optional[str] = None
+    is_cash: bool = False
 
 
 class PayablePay(BaseModel):
@@ -69,6 +71,23 @@ class PurchaseCreate(BaseModel):
         return v
 
 
+class PurchaseUpdate(BaseModel):
+    supplier_id: Optional[UUID] = None
+    supplier_name: Optional[str] = None
+    concept: str = "Compra de mercancía"
+    due_date: Optional[date] = None
+    issue_date: Optional[date] = None
+    notes: Optional[str] = None
+    items: list[PurchaseItemIn]
+
+    @field_validator("items")
+    @classmethod
+    def at_least_one_item(cls, v):
+        if not v:
+            raise ValueError("La compra debe tener al menos un producto")
+        return v
+
+
 class PurchaseItemOut(BaseModel):
     id: UUID
     product_id: Optional[UUID]
@@ -91,6 +110,7 @@ class PayableOut(BaseModel):
     balance: float
     due_date: Optional[date]
     issue_date: date
+    notes: Optional[str] = None
     days_old: int
     overdue: bool
     payments: list[PaymentOut] = []

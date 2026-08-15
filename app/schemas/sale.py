@@ -28,6 +28,22 @@ class SaleCreate(BaseModel):
         return v
 
 
+class SaleUpdate(BaseModel):
+    customer_id: Optional[UUID] = None
+    customer_name: Optional[str] = None
+    status: Literal["paid", "credit"]
+    sale_date: Optional[datetime] = None
+    notes: Optional[str] = None
+    items: list[SaleItemIn]
+
+    @field_validator("items")
+    @classmethod
+    def at_least_one_item(cls, v):
+        if not v:
+            raise ValueError("La venta debe tener al menos un producto")
+        return v
+
+
 class SaleItemOut(BaseModel):
     id: UUID
     product_id: Optional[UUID]

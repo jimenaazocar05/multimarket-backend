@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, cast, Date
 from datetime import date
 from app.db import get_db
 from app.models.sale import Sale
 from app.models.sale_item import SaleItem
-from app.schemas.dashboard import TopProduct, ReportsOut
+from app.schemas.dashboard import TopProduct, ReportsOut, DailyProductSale, DailyReportOut
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -59,4 +59,47 @@ def get_reports(
         total_profit=total_sales - total_cost,
         top_by_revenue=top_by_revenue,
         top_by_profit=top_by_profit,
+    )
+
+
+@router.get("/daily", response_model=DailyReportOut)
+def get_daily_report(
+    from_: date = Query(default_factory=date.today, alias="from"),
+    to: date = Query(default_factory=date.today, alias="to"),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(
+            SaleItem.product_id,
+            SaleItem.product_name,
+            func.sum(SaleItem.quantity).label("quantity"),
+            func.sum(SaleItem.subtotal).label("sale_total"),
+            func.sum(SaleItem.unit_cost * SaleItem.quantity).label("cost_total"),
+        )
+        .join(Sale, Sale.id == SaleItem.sale_id)
+        .filter(cast(Sale.sale_date, Date) >= from_, cast(Sale.sale_date, Date) <= to)
+        .group_by(SaleItem.product_id, SaleItem.product_name)
+        .order_by(SaleItem.product_name)
+        .all()
+    )
+
+    items = [
+        DailyProductSale(
+            product_id=r.product_id,
+            product_name=r.product_name,
+            quantity=float(r.quantity),
+            sale_total=float(r.sale_total),
+            cost_total=float(r.cost_total),
+            profit=float(r.sale_total - r.cost_total),
+        )
+        for r in rows
+    ]
+
+    return DailyReportOut(
+        date_from=from_,
+        date_to=to,
+        items=items,
+        total_sales=sum(i.sale_total for i in items),
+        total_cost=sum(i.cost_total for i in items),
+        total_profit=sum(i.profit for i in items),
     )

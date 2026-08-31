@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 from app.config import settings
-from app.routers import products, customers, suppliers, sales, inventory, receivables, payables, dashboard, reports
+from app.routers import products, customers, suppliers, sales, inventory, receivables, payables, dashboard, reports, monthly_report
 from app.routers import auth, users
 from app.db import Base, engine
 import app.models  # noqa: F401 — registra todos los modelos (incluido User)
@@ -48,6 +48,7 @@ app.include_router(receivables.router)
 app.include_router(payables.router)
 app.include_router(dashboard.router)
 app.include_router(reports.router)
+app.include_router(monthly_report.router)
 
 
 # --- Health check ---

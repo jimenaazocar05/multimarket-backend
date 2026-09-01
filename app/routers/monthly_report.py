@@ -69,8 +69,10 @@ def _profit_loss(db: Session, date_from: date, date_to: date) -> ProfitLossOut:
     cogs = float(cogs)
     gross_profit = revenue - cogs
 
+    # Por ahora, solo lo efectivamente pagado cuenta como gasto operativo
+    # (parcial incluido), no el monto total emitido.
     operating_expenses = float(
-        db.query(func.coalesce(func.sum(Payable.amount), 0))
+        db.query(func.coalesce(func.sum(Payable.amount_paid), 0))
         .filter(Payable.issue_date >= date_from, Payable.issue_date <= date_to)
         .filter(_no_purchase_items(db))
         .scalar()

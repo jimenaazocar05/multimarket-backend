@@ -21,3 +21,16 @@ class InventoryMovementOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class PriceHistoryOut(BaseModel):
+    id: UUID
+    product_id: UUID
+    product_name: str
+    cost: float
+    price: float
+    effective_from: datetime
+    effective_to: Optional[datetime]
+
+    class Config:
+        from_attributes = True

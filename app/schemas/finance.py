@@ -123,5 +123,6 @@ class PayableOut(BaseModel):
     notes: Optional[str] = None
     days_old: int
     overdue: bool
+    is_expense: bool
     payments: list[PaymentOut] = []
     items: list[PurchaseItemOut] = []

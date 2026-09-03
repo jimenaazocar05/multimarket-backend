@@ -17,18 +17,35 @@ def _to_out(
     p: Payable,
     payments: list[Payment] | None = None,
     items: list[PurchaseItem] | None = None,
+    supplier_ids_with_purchases: set | None = None,
 ) -> PayableOut:
     today = date.today()
     balance = float(p.amount - p.amount_paid)
+    is_expense = (
+        not items
+        and float(p.amount_paid) > 0.001
+        and (p.supplier_id is None or p.supplier_id not in (supplier_ids_with_purchases or set()))
+    )
     return PayableOut(
         id=p.id, supplier_id=p.supplier_id, supplier_name=p.supplier_name,
         concept=p.concept, amount=float(p.amount), amount_paid=float(p.amount_paid),
         balance=balance, due_date=p.due_date, issue_date=p.issue_date, notes=p.notes,
         days_old=(today - p.issue_date).days if p.issue_date else 0,
         overdue=bool(p.due_date and p.due_date < today and balance > 0),
+        is_expense=is_expense,
         payments=payments or [],
         items=items or [],
     )
+
+
+def _get_supplier_ids_with_purchases(db: Session) -> set:
+    return {
+        row[0] for row in
+        db.query(Payable.supplier_id)
+        .join(PurchaseItem, PurchaseItem.payable_id == Payable.id)
+        .filter(Payable.supplier_id.isnot(None))
+        .distinct()
+    }
 
 
 @router.get("", response_model=list[PayableOut])
@@ -47,6 +64,8 @@ def list_payables(
 
     # Pre-cargar items y pagos manualmente (similar a como lo hace get_payable)
     if payables:
+        supplier_ids_with_purchases = _get_supplier_ids_with_purchases(db)
+
         payable_ids = [p.id for p in payables]
         all_items = db.query(PurchaseItem).filter(PurchaseItem.payable_id.in_(payable_ids)).all()
         items_by_payable = {}
@@ -64,7 +83,12 @@ def list_payables(
             payments_by_payable.setdefault(payment.payable_id, []).append(payment)
 
         return [
-            _to_out(p, payments=payments_by_payable.get(p.id, []), items=items_by_payable.get(p.id, []))
+            _to_out(
+                p,
+                payments=payments_by_payable.get(p.id, []),
+                items=items_by_payable.get(p.id, []),
+                supplier_ids_with_purchases=supplier_ids_with_purchases,
+            )
             for p in payables
         ]
 
@@ -88,7 +112,8 @@ def get_payable(payable_id: UUID, db: Session = Depends(get_db)):
         .order_by(PurchaseItem.created_at.asc())
         .all()
     )
-    return _to_out(payable, payments, items)
+    supplier_ids_with_purchases = _get_supplier_ids_with_purchases(db)
+    return _to_out(payable, payments, items, supplier_ids_with_purchases=supplier_ids_with_purchases)
 
 
 @router.post("", response_model=PayableOut, status_code=201)

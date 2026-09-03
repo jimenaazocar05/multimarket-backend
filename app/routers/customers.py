@@ -75,3 +75,12 @@ def update_customer(customer_id: UUID, payload: CustomerCreate, db: Session = De
     db.commit()
     db.refresh(customer)
     return customer
+
+
+@router.delete("/{customer_id}", status_code=204)
+def delete_customer(customer_id: UUID, db: Session = Depends(get_db)):
+    customer = db.query(Customer).filter(Customer.id == customer_id).first()
+    if not customer:
+        raise HTTPException(404, "Cliente no encontrado")
+    db.delete(customer)  # las ventas asociadas quedan con customer_id = NULL
+    db.commit()

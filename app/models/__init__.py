@@ -9,8 +9,9 @@ from app.models.payment import Payment
 from app.models.inventory_movement import InventoryMovement
 from app.models.purchase_item import PurchaseItem
 from app.models.user import User
+from app.models.price_history import PriceHistory
 
 __all__ = [
     "Product", "Customer", "Supplier", "Sale", "SaleItem", "Payable", "Payment",
-    "InventoryMovement", "PurchaseItem", "User",
+    "InventoryMovement", "PurchaseItem", "User", "PriceHistory",
 ]

@@ -1,11 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import asc
+from sqlalchemy.sql import func
 from uuid import UUID
 from app.db import get_db
 from app.models.product import Product
 from app.models.inventory_movement import InventoryMovement
+from app.models.price_history import PriceHistory
 from app.schemas.product import ProductCreate, ProductUpdate, ProductOut
+from app.schemas.inventory import PriceHistoryOut
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -36,6 +39,13 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
         db.add(product)
         db.flush()  # asigna product.id sin cerrar la transacción
 
+        db.add(PriceHistory(
+            product_id=product.id,
+            product_name=product.name,
+            cost=product.cost,
+            price=product.price,
+        ))
+
         if payload.stock > 0:
             db.add(InventoryMovement(
                 product_id=product.id,
@@ -58,8 +68,41 @@ def update_product(product_id: UUID, payload: ProductUpdate, db: Session = Depen
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
         raise HTTPException(404, "Producto no encontrado")
+
+    price_changed = (
+        float(payload.cost) != float(product.cost) or float(payload.price) != float(product.price)
+    )
+
     for field, value in payload.model_dump().items():
         setattr(product, field, value)
+
+    if price_changed:
+        now = func.now()
+        # Cierra la fila vigente (la que aún no tiene effective_to) para que
+        # quede registrado hasta cuándo rigió el costo/precio anterior.
+        (
+            db.query(PriceHistory)
+            .filter(PriceHistory.product_id == product.id, PriceHistory.effective_to.is_(None))
+            .update({"effective_to": now})
+        )
+        db.add(PriceHistory(
+            product_id=product.id,
+            product_name=product.name,
+            cost=product.cost,
+            price=product.price,
+            effective_from=now,
+        ))
+
     db.commit()
     db.refresh(product)
     return product
+
+
+@router.get("/{product_id}/price-history", response_model=list[PriceHistoryOut])
+def list_price_history(product_id: UUID, db: Session = Depends(get_db)):
+    return (
+        db.query(PriceHistory)
+        .filter(PriceHistory.product_id == product_id)
+        .order_by(PriceHistory.effective_from.desc())
+        .all()
+    )

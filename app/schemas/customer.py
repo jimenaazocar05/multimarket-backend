@@ -25,6 +25,7 @@ class CustomerOut(CustomerBase):
     created_at: datetime
     updated_at: datetime
     agg: CustomerAgg
+    credit_balance: float = 0
 
     class Config:
         from_attributes = True

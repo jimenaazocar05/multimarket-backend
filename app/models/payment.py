@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Numeric, Date, DateTime, ForeignKey, Text
+from sqlalchemy import Boolean, Column, String, Numeric, Date, DateTime, ForeignKey, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 import uuid
@@ -15,4 +15,6 @@ class Payment(Base):
     amount = Column(Numeric(12, 2), nullable=False)
     payment_date = Column(Date, server_default=func.current_date())
     notes = Column(Text, nullable=True)
+    # True si el abono se tomó del saldo a favor del cliente (no es dinero nuevo en caja)
+    from_credit = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime(timezone=True), server_default=func.now())

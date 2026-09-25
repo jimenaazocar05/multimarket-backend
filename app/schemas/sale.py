@@ -62,6 +62,7 @@ class PaymentOut(BaseModel):
     amount: float
     payment_date: date
     notes: Optional[str] = None
+    from_credit: bool = False
 
     class Config:
         from_attributes = True

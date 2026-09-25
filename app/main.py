@@ -35,6 +35,13 @@ def on_startup():
                 # de lo contrario nadie podría acceder al nuevo panel de roles.
                 conn.execute(text("UPDATE users SET role = 'admin' WHERE lower(username) = 'admin'"))
 
+    # Migración ligera: marca de abonos tomados del saldo a favor del cliente.
+    if "payments" in inspector.get_table_names():
+        columns = {c["name"] for c in inspector.get_columns("payments")}
+        if "from_credit" not in columns:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE payments ADD COLUMN from_credit BOOLEAN NOT NULL DEFAULT false"))
+
 
 # --- Routers ---
 app.include_router(auth.router)

@@ -8,6 +8,7 @@ from sqlalchemy import cast, func
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.models.customer_credit import CustomerCreditMovement
 from app.models.payable import Payable
 from app.models.payment import Payment
 from app.models.purchase_item import PurchaseItem
@@ -96,9 +97,26 @@ def _profit_loss(db: Session, date_from: date, date_to: date) -> ProfitLossOut:
 
 
 def _cash_flow(db: Session, date_from: date, date_to: date) -> CashFlowOut:
+    # Cobrado en mostrador = lo pagado en cada venta menos lo que entró por
+    # abonos (esos se cuentan abajo, en su fecha). Así una venta fiada que
+    # termina pagada (status "paid") no se cuenta dos veces.
+    payments_by_sale = (
+        db.query(
+            Payment.sale_id.label("sale_id"),
+            func.sum(Payment.amount).label("paid_by_payments"),
+        )
+        .filter(Payment.kind == "receivable")
+        .group_by(Payment.sale_id)
+        .subquery()
+    )
     cash_in_from_sales = float(
-        db.query(func.coalesce(func.sum(Sale.amount_paid), 0))
-        .filter(Sale.status == "paid")
+        db.query(
+            func.coalesce(
+                func.sum(Sale.amount_paid - func.coalesce(payments_by_sale.c.paid_by_payments, 0)),
+                0,
+            )
+        )
+        .outerjoin(payments_by_sale, payments_by_sale.c.sale_id == Sale.id)
         .filter(cast(Sale.sale_date, SADate) >= date_from, cast(Sale.sale_date, SADate) <= date_to)
         .scalar()
     )
@@ -106,7 +124,15 @@ def _cash_flow(db: Session, date_from: date, date_to: date) -> CashFlowOut:
     cash_in_from_receivables = float(
         db.query(func.coalesce(func.sum(Payment.amount), 0))
         .filter(Payment.kind == "receivable")
+        # Los abonos tomados del saldo a favor no son dinero nuevo: ese dinero
+        # ya se contó como depósito el día que el cliente pagó de más.
+        .filter(Payment.from_credit.is_(False))
         .filter(Payment.payment_date >= date_from, Payment.payment_date <= date_to)
+        .scalar()
+    ) + float(
+        db.query(func.coalesce(func.sum(CustomerCreditMovement.amount), 0))
+        .filter(CustomerCreditMovement.kind == "deposit")
+        .filter(CustomerCreditMovement.movement_date >= date_from, CustomerCreditMovement.movement_date <= date_to)
         .scalar()
     )
 

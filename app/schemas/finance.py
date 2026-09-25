@@ -9,6 +9,30 @@ class ReceivablePay(BaseModel):
     amount: float = Field(gt=0)
 
 
+class CustomerPay(BaseModel):
+    customer_id: UUID
+    amount: float = Field(gt=0)
+
+
+class CustomerPayOut(BaseModel):
+    applied: float
+    credit_added: float
+    credit_balance: float
+
+
+class CreditMovementOut(BaseModel):
+    id: UUID
+    amount: float
+    kind: str
+    sale_id: Optional[UUID] = None
+    movement_date: date
+    notes: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 class PayableCreate(BaseModel):
     supplier_id: Optional[UUID] = None
     supplier_name: Optional[str] = None
@@ -51,6 +75,7 @@ class PaymentOut(BaseModel):
     amount: float
     payment_date: date
     notes: Optional[str] = None
+    from_credit: bool = False
 
     class Config:
         from_attributes = True

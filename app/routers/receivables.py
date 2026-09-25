@@ -4,7 +4,9 @@ from datetime import date
 from app.db import get_db
 from app.models.sale import Sale
 from app.models.payment import Payment
-from app.schemas.finance import ReceivablePay, ReceivableOut
+from app.models.customer_credit import CustomerCreditMovement
+from app.schemas.finance import ReceivablePay, ReceivableOut, CustomerPay, CustomerPayOut
+from app.services.customer_credit import lock_customer, get_credit_balance
 
 router = APIRouter(prefix="/api/receivables", tags=["receivables"])
 
@@ -68,4 +70,62 @@ def pay_receivable(payload: ReceivablePay, db: Session = Depends(get_db)):
         customer_name=sale.customer_name, total=float(sale.total),
         amount_paid=float(sale.amount_paid), balance=float(sale.total - sale.amount_paid),
         days_old=(today - sale.sale_date.date()).days,
+    )
+
+
+@router.post("/pay-customer", response_model=CustomerPayOut)
+def pay_customer(payload: CustomerPay, db: Session = Depends(get_db)):
+    """Abono a la deuda total de un cliente.
+
+    Se reparte primero en las ventas fiadas más antiguas; si el monto supera
+    la deuda, el excedente queda como saldo a favor del cliente y se descuenta
+    automáticamente en su próxima venta fiada.
+    """
+    if not lock_customer(db, payload.customer_id):
+        raise HTTPException(404, "Cliente no encontrado")
+
+    sales = (
+        db.query(Sale)
+        .filter(Sale.customer_id == payload.customer_id)
+        .filter(Sale.status == "credit")
+        .filter(Sale.total > Sale.amount_paid)
+        .order_by(Sale.sale_date.asc(), Sale.created_at.asc())
+        .with_for_update()
+        .all()
+    )
+
+    remaining_cents = round(payload.amount * 100)
+    applied_cents = 0
+    try:
+        for sale in sales:
+            if remaining_cents <= 0:
+                break
+            due_cents = round((float(sale.total) - float(sale.amount_paid)) * 100)
+            apply_cents = min(remaining_cents, due_cents)
+            if apply_cents <= 0:
+                continue
+            amount = apply_cents / 100
+            db.add(Payment(kind="receivable", sale_id=sale.id, amount=amount))
+            sale.amount_paid = float(sale.amount_paid) + amount
+            if float(sale.amount_paid) >= float(sale.total):
+                sale.status = "paid"
+            remaining_cents -= apply_cents
+            applied_cents += apply_cents
+
+        if remaining_cents > 0:
+            db.add(CustomerCreditMovement(
+                customer_id=payload.customer_id, amount=remaining_cents / 100, kind="deposit",
+                notes="Excedente de abono",
+            ))
+        db.flush()
+        balance = get_credit_balance(db, payload.customer_id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return CustomerPayOut(
+        applied=applied_cents / 100,
+        credit_added=max(remaining_cents, 0) / 100,
+        credit_balance=balance,
     )

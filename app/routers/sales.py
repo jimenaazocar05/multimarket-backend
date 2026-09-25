@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import cast, Date
+from sqlalchemy import cast, Date, func
 from datetime import date as date_type
 from uuid import UUID
 from app.db import get_db
@@ -9,6 +9,8 @@ from app.models.sale_item import SaleItem
 from app.models.product import Product
 from app.models.inventory_movement import InventoryMovement
 from app.models.payment import Payment
+from app.models.customer_credit import CustomerCreditMovement
+from app.services.customer_credit import apply_credit_to_sale, lock_customer
 from app.schemas.sale import SaleCreate, SaleUpdate, SaleOut, SaleItemOut
 
 router = APIRouter(prefix="/api/sales", tags=["sales"])
@@ -88,11 +90,20 @@ def create_sale(payload: SaleCreate, db: Session = Depends(get_db)):
                 notes=f"Venta #{sale.id}",
             ))
 
+        # 5. Si el cliente tiene saldo a favor, se descuenta de esta venta fiada.
+        apply_credit_to_sale(db, sale)
+
         db.commit()
         db.refresh(sale)
 
-        # Cargar items para la respuesta
+        # Cargar items y abonos para la respuesta
         sale.items = sale_items
+        sale.payments = (
+            db.query(Payment)
+            .filter(Payment.sale_id == sale.id, Payment.kind == "receivable")
+            .order_by(Payment.payment_date.asc(), Payment.created_at.asc())
+            .all()
+        )
         return sale
 
     except Exception:
@@ -315,6 +326,18 @@ def delete_sale(sale_id: UUID, db: Session = Depends(get_db)):
             InventoryMovement.reference_id == sale_id,
             InventoryMovement.movement_type == "sale",
         ).delete()
+
+        # El saldo a favor que esta venta había consumido vuelve al cliente.
+        credit_used = float(
+            db.query(func.coalesce(func.sum(Payment.amount), 0))
+            .filter(Payment.sale_id == sale_id, Payment.from_credit.is_(True))
+            .scalar()
+        )
+        if credit_used > 0 and sale.customer_id and lock_customer(db, sale.customer_id):
+            db.add(CustomerCreditMovement(
+                customer_id=sale.customer_id, amount=credit_used, kind="refund",
+                notes="Devuelto por venta eliminada",
+            ))
 
         db.delete(sale)  # cascada elimina los SaleItem y Payment asociados
         db.commit()

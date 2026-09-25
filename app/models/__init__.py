@@ -10,8 +10,9 @@ from app.models.inventory_movement import InventoryMovement
 from app.models.purchase_item import PurchaseItem
 from app.models.user import User
 from app.models.price_history import PriceHistory
+from app.models.customer_credit import CustomerCreditMovement
 
 __all__ = [
     "Product", "Customer", "Supplier", "Sale", "SaleItem", "Payable", "Payment",
-    "InventoryMovement", "PurchaseItem", "User", "PriceHistory",
+    "InventoryMovement", "PurchaseItem", "User", "PriceHistory", "CustomerCreditMovement",
 ]

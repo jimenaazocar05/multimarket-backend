@@ -9,6 +9,7 @@ from app.models.inventory_movement import InventoryMovement
 from app.models.price_history import PriceHistory
 from app.schemas.product import ProductCreate, ProductUpdate, ProductOut
 from app.schemas.inventory import PriceHistoryOut
+from app.security import require_admin
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -98,7 +99,16 @@ def update_product(product_id: UUID, payload: ProductUpdate, db: Session = Depen
     return product
 
 
-@router.get("/{product_id}/price-history", response_model=list[PriceHistoryOut])
+@router.delete("/{product_id}", status_code=204, dependencies=[Depends(require_admin)])
+def delete_product(product_id: UUID, db: Session = Depends(get_db)):
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(404, "Producto no encontrado")
+    db.delete(product)
+    db.commit()
+
+
+@router.get("/{product_id}/price-history",response_model=list[PriceHistoryOut])
 def list_price_history(product_id: UUID, db: Session = Depends(get_db)):
     return (
         db.query(PriceHistory)

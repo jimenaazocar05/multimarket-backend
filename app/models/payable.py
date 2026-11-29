@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Numeric, Date, DateTime, ForeignKey, Text
+from sqlalchemy import Column, String, Numeric, Date, DateTime, ForeignKey, Text, Boolean
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 import uuid
@@ -17,5 +17,8 @@ class Payable(Base):
     due_date = Column(Date, nullable=True)
     issue_date = Column(Date, server_default=func.current_date())
     notes = Column(Text, nullable=True)
+    # True solo para lo registrado desde el Punto de gastos: no es una deuda
+    # con proveedor y no debe aparecer en Cuentas por pagar.
+    is_expense = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

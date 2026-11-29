@@ -42,6 +42,7 @@ class PayableCreate(BaseModel):
     issue_date: Optional[date] = None
     notes: Optional[str] = None
     is_cash: bool = False
+    is_expense: bool = False
 
 
 class PayableUpdate(BaseModel):

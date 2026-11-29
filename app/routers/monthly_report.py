@@ -11,7 +11,6 @@ from app.db import get_db
 from app.models.customer_credit import CustomerCreditMovement
 from app.models.payable import Payable
 from app.models.payment import Payment
-from app.models.purchase_item import PurchaseItem
 from app.models.sale import Sale
 from app.schemas.monthly_report import (
     CashFlowOut,
@@ -48,13 +47,14 @@ def _period_bounds(
     return _month_bounds(today.year, today.month)
 
 
-def _no_purchase_items(db: Session):
-    """Payables sin PurchaseItem asociado: son gastos operativos, no compras de mercadería."""
-    return ~db.query(PurchaseItem.id).filter(PurchaseItem.payable_id == Payable.id).exists()
+def _is_expense():
+    """Gastos operativos: solo lo registrado desde el Punto de gastos."""
+    return Payable.is_expense.is_(True)
 
 
-def _has_purchase_items(db: Session):
-    return db.query(PurchaseItem.id).filter(PurchaseItem.payable_id == Payable.id).exists()
+def _is_not_expense():
+    """Compras de mercancía y cuentas por pagar a proveedores."""
+    return Payable.is_expense.is_(False)
 
 
 def _profit_loss(db: Session, date_from: date, date_to: date) -> ProfitLossOut:
@@ -75,7 +75,7 @@ def _profit_loss(db: Session, date_from: date, date_to: date) -> ProfitLossOut:
     operating_expenses = float(
         db.query(func.coalesce(func.sum(Payable.amount_paid), 0))
         .filter(Payable.issue_date >= date_from, Payable.issue_date <= date_to)
-        .filter(_no_purchase_items(db))
+        .filter(_is_expense())
         .scalar()
     )
 
@@ -141,7 +141,7 @@ def _cash_flow(db: Session, date_from: date, date_to: date) -> CashFlowOut:
         .join(Payable, Payment.payable_id == Payable.id)
         .filter(Payment.kind == "payable")
         .filter(Payment.payment_date >= date_from, Payment.payment_date <= date_to)
-        .filter(_no_purchase_items(db))
+        .filter(_is_expense())
         .scalar()
     )
 
@@ -150,7 +150,7 @@ def _cash_flow(db: Session, date_from: date, date_to: date) -> CashFlowOut:
         .join(Payable, Payment.payable_id == Payable.id)
         .filter(Payment.kind == "payable")
         .filter(Payment.payment_date >= date_from, Payment.payment_date <= date_to)
-        .filter(_has_purchase_items(db))
+        .filter(_is_not_expense())
         .scalar()
     )
 
@@ -242,7 +242,7 @@ def get_kpis(
     top_expense_rows = (
         db.query(Payable)
         .filter(Payable.issue_date >= date_from, Payable.issue_date <= date_to)
-        .filter(_no_purchase_items(db))
+        .filter(_is_expense())
         .order_by(Payable.amount.desc())
         .limit(5)
         .all()

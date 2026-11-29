@@ -42,6 +42,30 @@ def on_startup():
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE payments ADD COLUMN from_credit BOOLEAN NOT NULL DEFAULT false"))
 
+    # Migración ligera: marca explícita de gastos (Punto de gastos) para
+    # separarlos de las cuentas por pagar a proveedores.
+    if "payables" in inspector.get_table_names():
+        columns = {c["name"] for c in inspector.get_columns("payables")}
+        if "is_expense" not in columns:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE payables ADD COLUMN is_expense BOOLEAN NOT NULL DEFAULT false"))
+                # Los gastos ya existentes se reconocen por el flujo de contado
+                # del Punto de gastos: sin productos, sin vencimiento y pagados
+                # completos en el mismo momento en que se crearon.
+                conn.execute(text("""
+                    UPDATE payables p SET is_expense = true
+                    WHERE p.due_date IS NULL
+                      AND p.amount > 0
+                      AND p.amount_paid = p.amount
+                      AND NOT EXISTS (SELECT 1 FROM purchase_items i WHERE i.payable_id = p.id)
+                      AND EXISTS (
+                        SELECT 1 FROM payments pm
+                        WHERE pm.payable_id = p.id AND pm.kind = 'payable'
+                          AND pm.amount = p.amount
+                          AND abs(extract(epoch FROM pm.created_at - p.created_at)) < 5
+                      )
+                """))
+
 
 # --- Routers ---
 app.include_router(auth.router)

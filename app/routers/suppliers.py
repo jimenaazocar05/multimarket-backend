@@ -6,8 +6,9 @@ from app.db import get_db
 from app.models.supplier import Supplier
 from app.models.payable import Payable
 from app.schemas.supplier import SupplierCreate
+from app.security import require_manager
 
-router = APIRouter(prefix="/api/suppliers", tags=["suppliers"])
+router = APIRouter(prefix="/api/suppliers", tags=["suppliers"], dependencies=[Depends(require_manager)])
 
 
 def _agg_subquery(db: Session):

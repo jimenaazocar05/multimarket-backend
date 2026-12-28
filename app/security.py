@@ -80,6 +80,18 @@ def get_current_user(
     return user
 
 
+def require_roles(*allowed_roles: str):
+    """Fábrica de dependencias FastAPI: exige uno de los roles permitidos."""
+    def _checker(user: User = Depends(get_current_user)) -> User:
+        if user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No tienes permisos para realizar esta acción",
+            )
+        return user
+    return _checker
+
+
 def require_admin(user: User = Depends(get_current_user)) -> User:
     """Dependencia FastAPI: exige que el usuario autenticado sea admin."""
     if user.role != "admin":
@@ -88,3 +100,6 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
             detail="Requiere permisos de administrador",
         )
     return user
+
+
+require_manager = require_roles("admin", "gerente")

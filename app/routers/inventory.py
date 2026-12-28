@@ -6,8 +6,9 @@ from app.models.product import Product
 from app.models.inventory_movement import InventoryMovement
 from app.schemas.inventory import StockAdjustment, InventoryMovementOut
 from app.schemas.product import ProductOut
+from app.security import require_manager
 
-router = APIRouter(prefix="/api/inventory", tags=["inventory"])
+router = APIRouter(prefix="/api/inventory", tags=["inventory"], dependencies=[Depends(require_manager)])
 
 
 @router.post("/adjust", response_model=ProductOut)

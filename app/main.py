@@ -35,6 +35,26 @@ def on_startup():
                 # de lo contrario nadie podría acceder al nuevo panel de roles.
                 conn.execute(text("UPDATE users SET role = 'admin' WHERE lower(username) = 'admin'"))
 
+        # Migración única e idempotente: renombra el rol previo 'vendedor' a 'gerente'
+        # sin afectar a futuros usuarios creados con el nuevo rol 'vendedor'.
+        with engine.begin() as conn:
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    name VARCHAR PRIMARY KEY,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """))
+            already_applied = conn.execute(
+                text("SELECT 1 FROM schema_migrations WHERE name = :name"),
+                {"name": "2026_rename_vendedor_to_gerente"},
+            ).first()
+            if not already_applied:
+                conn.execute(text("UPDATE users SET role = 'gerente' WHERE role = 'vendedor'"))
+                conn.execute(
+                    text("INSERT INTO schema_migrations (name) VALUES (:name)"),
+                    {"name": "2026_rename_vendedor_to_gerente"},
+                )
+
     # Migración ligera: marca de abonos tomados del saldo a favor del cliente.
     if "payments" in inspector.get_table_names():
         columns = {c["name"] for c in inspector.get_columns("payments")}

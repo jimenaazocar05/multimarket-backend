@@ -12,8 +12,9 @@ from app.models.payment import Payment
 from app.models.customer_credit import CustomerCreditMovement
 from app.services.customer_credit import apply_credit_to_sale, lock_customer
 from app.schemas.sale import SaleCreate, SaleUpdate, SaleOut, SaleItemOut
+from app.security import get_current_user, require_manager
 
-router = APIRouter(prefix="/api/sales", tags=["sales"])
+router = APIRouter(prefix="/api/sales", tags=["sales"], dependencies=[Depends(get_current_user)])
 
 
 @router.post("", response_model=SaleOut, status_code=201)
@@ -297,7 +298,7 @@ def update_sale(sale_id: UUID, payload: SaleUpdate, db: Session = Depends(get_db
         raise
 
 
-@router.delete("/{sale_id}", status_code=204)
+@router.delete("/{sale_id}", status_code=204, dependencies=[Depends(require_manager)])
 def delete_sale(sale_id: UUID, db: Session = Depends(get_db)):
     sale = (
         db.query(Sale)

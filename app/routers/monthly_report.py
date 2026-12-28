@@ -19,8 +19,9 @@ from app.schemas.monthly_report import (
     ProfitLossOut,
     TopExpense,
 )
+from app.security import require_manager
 
-router = APIRouter(prefix="/api/monthly-report", tags=["monthly-report"])
+router = APIRouter(prefix="/api/monthly-report", tags=["monthly-report"], dependencies=[Depends(require_manager)])
 
 
 def _month_bounds(year: int, month: int) -> tuple[date, date]:

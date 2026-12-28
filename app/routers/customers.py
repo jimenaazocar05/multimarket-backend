@@ -8,8 +8,9 @@ from app.models.sale import Sale
 from app.models.customer_credit import CustomerCreditMovement
 from app.schemas.customer import CustomerCreate, CustomerOut
 from app.schemas.finance import CreditMovementOut
+from app.security import get_current_user, require_manager
 
-router = APIRouter(prefix="/api/customers", tags=["customers"])
+router = APIRouter(prefix="/api/customers", tags=["customers"], dependencies=[Depends(get_current_user)])
 
 
 def _agg_subquery(db: Session):
@@ -62,7 +63,7 @@ def list_customers(db: Session = Depends(get_db)):
     return result
 
 
-@router.get("/{customer_id}/credit-movements", response_model=list[CreditMovementOut])
+@router.get("/{customer_id}/credit-movements", response_model=list[CreditMovementOut], dependencies=[Depends(require_manager)])
 def customer_credit_movements(customer_id: UUID, db: Session = Depends(get_db)):
     return (
         db.query(CustomerCreditMovement)
@@ -72,7 +73,7 @@ def customer_credit_movements(customer_id: UUID, db: Session = Depends(get_db)):
     )
 
 
-@router.get("/{customer_id}/sales")
+@router.get("/{customer_id}/sales", dependencies=[Depends(require_manager)])
 def customer_sales(customer_id: UUID, db: Session = Depends(get_db)):
     return (
         db.query(Sale)
@@ -91,7 +92,7 @@ def create_customer(payload: CustomerCreate, db: Session = Depends(get_db)):
     return customer
 
 
-@router.put("/{customer_id}")
+@router.put("/{customer_id}", dependencies=[Depends(require_manager)])
 def update_customer(customer_id: UUID, payload: CustomerCreate, db: Session = Depends(get_db)):
     customer = db.query(Customer).filter(Customer.id == customer_id).first()
     if not customer:
@@ -103,7 +104,7 @@ def update_customer(customer_id: UUID, payload: CustomerCreate, db: Session = De
     return customer
 
 
-@router.delete("/{customer_id}", status_code=204)
+@router.delete("/{customer_id}", status_code=204, dependencies=[Depends(require_manager)])
 def delete_customer(customer_id: UUID, db: Session = Depends(get_db)):
     customer = db.query(Customer).filter(Customer.id == customer_id).first()
     if not customer:

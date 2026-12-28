@@ -7,8 +7,9 @@ from app.models.payment import Payment
 from app.models.customer_credit import CustomerCreditMovement
 from app.schemas.finance import ReceivablePay, ReceivableOut, CustomerPay, CustomerPayOut
 from app.services.customer_credit import lock_customer, get_credit_balance
+from app.security import require_manager
 
-router = APIRouter(prefix="/api/receivables", tags=["receivables"])
+router = APIRouter(prefix="/api/receivables", tags=["receivables"], dependencies=[Depends(require_manager)])
 
 
 @router.get("", response_model=list[ReceivableOut])

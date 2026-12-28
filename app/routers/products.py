@@ -9,9 +9,9 @@ from app.models.inventory_movement import InventoryMovement
 from app.models.price_history import PriceHistory
 from app.schemas.product import ProductCreate, ProductUpdate, ProductOut
 from app.schemas.inventory import PriceHistoryOut
-from app.security import require_admin
+from app.security import get_current_user, require_admin, require_manager
 
-router = APIRouter(prefix="/api/products", tags=["products"])
+router = APIRouter(prefix="/api/products", tags=["products"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("", response_model=list[ProductOut])
@@ -33,7 +33,7 @@ def get_product(product_id: UUID, db: Session = Depends(get_db)):
     return product
 
 
-@router.post("", response_model=ProductOut, status_code=201)
+@router.post("", response_model=ProductOut, status_code=201, dependencies=[Depends(require_manager)])
 def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
     try:
         product = Product(**payload.model_dump())
@@ -64,7 +64,7 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
         raise
 
 
-@router.put("/{product_id}", response_model=ProductOut)
+@router.put("/{product_id}", response_model=ProductOut, dependencies=[Depends(require_manager)])
 def update_product(product_id: UUID, payload: ProductUpdate, db: Session = Depends(get_db)):
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
@@ -108,7 +108,7 @@ def delete_product(product_id: UUID, db: Session = Depends(get_db)):
     db.commit()
 
 
-@router.get("/{product_id}/price-history",response_model=list[PriceHistoryOut])
+@router.get("/{product_id}/price-history", response_model=list[PriceHistoryOut], dependencies=[Depends(require_manager)])
 def list_price_history(product_id: UUID, db: Session = Depends(get_db)):
     return (
         db.query(PriceHistory)

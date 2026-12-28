@@ -6,9 +6,10 @@ Uso:
 
 Ejemplo:
     python scripts/create_user.py "Natalia" natt natalia123
+    python scripts/create_user.py "Maria" maria maria123 gerente
     python scripts/create_user.py "Jose" jose jose123 admin
 
-El rol es opcional (por defecto "vendedor"; puede ser "admin" o "vendedor").
+El rol es opcional (por defecto "vendedor"; puede ser "admin", "gerente" o "vendedor").
 Si el username ya existe, lo omite sin error.
 """
 import sys
@@ -21,7 +22,7 @@ from app.models import *  # noqa: F401, F403
 from app.models.user import User
 from app.security import hash_password
 
-ROLES = ("admin", "vendedor")
+ROLES = ("admin", "gerente", "vendedor")
 
 
 def create_user(name: str, username: str, password: str, role: str = "vendedor") -> None:

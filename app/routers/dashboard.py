@@ -8,8 +8,9 @@ from app.models.sale_item import SaleItem
 from app.models.product import Product
 from app.models.customer import Customer
 from app.schemas.dashboard import DashboardOut, TopProduct, LowStockProduct
+from app.security import require_manager
 
-router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(require_manager)])
 
 
 @router.get("", response_model=DashboardOut)

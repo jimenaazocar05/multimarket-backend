@@ -6,8 +6,9 @@ from app.db import get_db
 from app.models.sale import Sale
 from app.models.sale_item import SaleItem
 from app.schemas.dashboard import TopProduct, ReportsOut, DailyProductSale, DailyReportOut
+from app.security import require_manager
 
-router = APIRouter(prefix="/api/reports", tags=["reports"])
+router = APIRouter(prefix="/api/reports", tags=["reports"], dependencies=[Depends(require_manager)])
 
 
 @router.get("", response_model=ReportsOut)

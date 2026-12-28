@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-ROLES = ("admin", "vendedor")
+ROLES = ("admin", "gerente", "vendedor")
 
 
 class UserCreate(BaseModel):

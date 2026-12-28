@@ -10,8 +10,9 @@ from app.models.product import Product
 from app.models.purchase_item import PurchaseItem
 from app.models.inventory_movement import InventoryMovement
 from app.schemas.finance import PayableCreate, PayableUpdate, PayablePay, PayableOut, PurchaseCreate, PurchaseUpdate
+from app.security import require_manager
 
-router = APIRouter(prefix="/api/payables", tags=["payables"])
+router = APIRouter(prefix="/api/payables", tags=["payables"], dependencies=[Depends(require_manager)])
 
 
 def _to_out(
